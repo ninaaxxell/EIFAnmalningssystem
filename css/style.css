@@ -27,17 +27,26 @@
   }
 }
 
-* { box-sizing: border-box; }
+* {
+  box-sizing: border-box;
+}
 
 /* Se till att hidden-attributet alltid vinner över andra display-regler */
-[hidden] { display: none !important; }
+[hidden] {
+  display: none !important;
+}
 
 body {
   margin: 0;
   min-height: 100vh;
   display: flex;
   flex-direction: column;
-  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-family:
+    system-ui,
+    -apple-system,
+    "Segoe UI",
+    Roboto,
+    sans-serif;
   background: var(--bg);
   color: var(--text);
 }
@@ -74,9 +83,16 @@ body {
   text-decoration: none;
   margin-right: auto;
 }
-.logo img { height: 48px; width: auto; display: block; }
+.logo img {
+  height: 48px;
+  width: auto;
+  display: block;
+}
 
-.main-nav { display: flex; gap: 0.25rem; }
+.main-nav {
+  display: flex;
+  gap: 0.25rem;
+}
 .main-nav a {
   padding: 0.5rem 0.9rem;
   border-radius: 6px;
@@ -84,7 +100,9 @@ body {
   text-decoration: none;
   font-size: 0.95rem;
 }
-.main-nav a:hover { background: var(--bg); }
+.main-nav a:hover {
+  background: var(--bg);
+}
 .main-nav a.active {
   background: var(--brand);
   color: var(--brand-text);
@@ -117,7 +135,9 @@ body {
   font-size: 0.85rem;
   cursor: pointer;
 }
-.btn-ghost:hover { background: var(--bg); }
+.btn-ghost:hover {
+  background: var(--bg);
+}
 
 /* Kontaktknapp uppe i högra hörnet */
 .btn-contact {
@@ -143,7 +163,9 @@ main {
   margin: 0 auto;
   padding: 2rem 1rem;
 }
-.muted { color: var(--muted); }
+.muted {
+  color: var(--muted);
+}
 
 /* ---------- INLOGGNING ---------- */
 .login-card {
@@ -154,7 +176,9 @@ main {
   border: 1px solid var(--border);
   border-radius: 10px;
 }
-.login-card h1 { margin-top: 0; }
+.login-card h1 {
+  margin-top: 0;
+}
 
 .field {
   display: block;
@@ -185,7 +209,9 @@ main {
   font-weight: 600;
   cursor: pointer;
 }
-.btn-primary:hover { filter: brightness(1.08); }
+.btn-primary:hover {
+  filter: brightness(1.08);
+}
 
 .error {
   margin: 0 0 1rem;
@@ -203,7 +229,10 @@ main {
   color: var(--muted);
   font-size: 0.85rem;
 }
-.demo-hint ul { margin: 0.5rem 0 0; padding-left: 1.2rem; }
+.demo-hint ul {
+  margin: 0.5rem 0 0;
+  padding-left: 1.2rem;
+}
 .demo-hint code {
   padding: 0.05rem 0.3rem;
   border-radius: 4px;
@@ -223,8 +252,13 @@ main {
   border: 1px solid var(--border);
   border-radius: 10px;
 }
-.card h2 { margin: 0 0 0.75rem; font-size: 1.1rem; }
-.card-wide { margin-bottom: 1rem; }
+.card h2 {
+  margin: 0 0 0.75rem;
+  font-size: 1.1rem;
+}
+.card-wide {
+  margin-bottom: 1rem;
+}
 
 .details {
   display: grid;
@@ -232,8 +266,12 @@ main {
   gap: 0.4rem 1rem;
   margin: 0;
 }
-.details dt { color: var(--muted); }
-.details dd { margin: 0; }
+.details dt {
+  color: var(--muted);
+}
+.details dd {
+  margin: 0;
+}
 
 .badge {
   display: inline-block;
@@ -244,8 +282,14 @@ main {
   font-weight: 600;
   vertical-align: middle;
 }
-.badge-paid { background: var(--paid-bg); color: var(--paid); }
-.badge-unpaid { background: var(--error-bg); color: var(--error); }
+.badge-paid {
+  background: var(--paid-bg);
+  color: var(--paid);
+}
+.badge-unpaid {
+  background: var(--error-bg);
+  color: var(--error);
+}
 
 /* ---------- AKTIVITETSKORT (medlemmens sida) ---------- */
 .activity-list {
@@ -260,24 +304,56 @@ main {
   border-radius: 8px;
   background: var(--bg);
 }
-.activity-card h3 { margin: 0 0 0.4rem; font-size: 1rem; }
-.activity-card p { margin: 0.15rem 0; font-size: 0.9rem; }
+.activity-card h3 {
+  margin: 0 0 0.4rem;
+  font-size: 1rem;
+}
+.activity-card p {
+  margin: 0.15rem 0;
+  font-size: 0.9rem;
+}
 
 /* ---------- ADMIN: medlemslista (rad blir grön eller röd) ---------- */
-#admin-members { max-height: 420px; overflow-y: auto; }
-#admin-members p { margin: 0 0 0.25rem; padding: 0.4rem 0.7rem; border-radius: 6px; font-size: 0.9rem; }
-#admin-members .paid { background: var(--paid-bg); color: var(--paid); }
-#admin-members .unpaid { background: var(--error-bg); color: var(--error); }
+#admin-members {
+  max-height: 420px;
+  overflow-y: auto;
+}
+#admin-members p {
+  margin: 0 0 0.25rem;
+  padding: 0.4rem 0.7rem;
+  border-radius: 6px;
+  font-size: 0.9rem;
+}
+#admin-members .paid {
+  background: var(--paid-bg);
+  color: var(--paid);
+}
+#admin-members .unpaid {
+  background: var(--error-bg);
+  color: var(--error);
+}
 
 /* ---------- TABELLER ---------- */
-.table-wrap { overflow-x: auto; margin-bottom: 0.75rem; }
-table.data { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
-table.data th, table.data td {
+.table-wrap {
+  overflow-x: auto;
+  margin-bottom: 0.75rem;
+}
+table.data {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+table.data th,
+table.data td {
   padding: 0.55rem 0.75rem;
   text-align: left;
   border-bottom: 1px solid var(--border);
 }
-table.data th { color: var(--muted); font-weight: 600; white-space: nowrap; }
+table.data th {
+  color: var(--muted);
+  font-weight: 600;
+  white-space: nowrap;
+}
 
 /* ---------- KONTAKTSIDA ---------- */
 .contact-card {
@@ -307,8 +383,13 @@ table.data th { color: var(--muted); font-weight: 600; white-space: nowrap; }
   gap: 1rem;
   flex-wrap: wrap;
 }
-.footer-inner address { font-style: normal; line-height: 1.5; }
-.footer-inner strong { color: var(--text); }
+.footer-inner address {
+  font-style: normal;
+  line-height: 1.5;
+}
+.footer-inner strong {
+  color: var(--text);
+}
 .footer-slogan {
   align-self: center;
   font-weight: 600;
@@ -323,13 +404,17 @@ table.data th { color: var(--muted); font-weight: 600; white-space: nowrap; }
 
 /* ---------- SMÅ SKÄRMAR ---------- */
 @media (max-width: 760px) {
-  .header-inner { gap: 0.75rem; }
+  .header-inner {
+    gap: 0.75rem;
+  }
   .main-nav {
     order: 3;
     width: 100%;
     overflow-x: auto;
   }
-  .user-info { order: 2; }
+  .user-info {
+    order: 2;
+  }
 }
 
 /* ---------- ADMIN: aktiviteter, betalningar, evenemang, användare och lag ----------
@@ -346,15 +431,35 @@ table.data th { color: var(--muted); font-weight: 600; white-space: nowrap; }
   font: inherit;
   font-weight: 400;
 }
-#admin-activities h3 { margin: 1rem 0 0.25rem; }
-#admin-activities tr.paid td   { background: var(--paid-bg);  color: var(--paid); }
-#admin-activities tr.unpaid td { background: var(--error-bg); color: var(--error); }
-#admin-activities .btn-ghost { margin-left: 0.75rem; }
+#admin-activities h3 {
+  margin: 1rem 0 0.25rem;
+}
+#admin-activities tr.paid td {
+  background: var(--paid-bg);
+  color: var(--paid);
+}
+#admin-activities tr.unpaid td {
+  background: var(--error-bg);
+  color: var(--error);
+}
+#admin-activities .btn-ghost {
+  margin-left: 0.75rem;
+}
 
 /* Knappar för evenemang */
-.admin-toolbar { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0.75rem 0; }
-.btn-danger { color: var(--error); border-color: var(--error); }
-table.data .btn-ghost { margin-right: 0.4rem; }
+.admin-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0.75rem 0;
+}
+.btn-danger {
+  color: var(--error);
+  border-color: var(--error);
+}
+table.data .btn-ghost {
+  margin-right: 0.4rem;
+}
 
 /* Formulär för att skapa och redigera (evenemang, medlemmar och lag) */
 .admin-form {
@@ -363,10 +468,23 @@ table.data .btn-ghost { margin-right: 0.4rem; }
   border: 1px solid var(--border);
   border-radius: 8px;
 }
-.admin-form h3 { margin: 0 0 0.75rem; }
-.admin-form .btn-primary { width: auto; margin-right: 0.5rem; }
-.field.field-check { display: flex; align-items: center; gap: 0.5rem; }
-.field.field-check input { display: inline-block; width: auto; margin: 0; }
+.admin-form h3 {
+  margin: 0 0 0.75rem;
+}
+.admin-form .btn-primary {
+  width: auto;
+  margin-right: 0.5rem;
+}
+.field.field-check {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.field.field-check input {
+  display: inline-block;
+  width: auto;
+  margin: 0;
+}
 
 /* ---------- ADMIN OCH TRÄNARE: evenemangsdialog, tränarens egna evenemang, tränare ----------
    Lägg längst ner i css/style.css, under det som redan finns */
@@ -382,24 +500,48 @@ dialog.admin-dialog {
   color: var(--text);
   overflow-y: auto;
 }
-dialog.admin-dialog::backdrop { background: rgba(0, 0, 0, 0.45); }
-dialog.admin-dialog .admin-form { margin: 0; border: none; }
-.admin-form select:disabled { opacity: 0.7; }
+dialog.admin-dialog::backdrop {
+  background: rgba(0, 0, 0, 0.45);
+}
+dialog.admin-dialog .admin-form {
+  margin: 0;
+  border: none;
+}
+.admin-form select:disabled {
+  opacity: 0.7;
+}
 
 /* Tränarens egna evenemang: deltagare med betalstatus */
-#coach-event-participants { margin-top: 1rem; }
-#coach-event-participants h3 { margin: 0 0 0.5rem; font-size: 1rem; }
+#coach-event-participants {
+  margin-top: 1rem;
+}
+#coach-event-participants h3 {
+  margin: 0 0 0.5rem;
+  font-size: 1rem;
+}
 #coach-event-participants p {
   margin: 0 0 0.25rem;
   padding: 0.4rem 0.7rem;
   border-radius: 6px;
   font-size: 0.9rem;
 }
-#coach-event-participants .paid { background: var(--paid-bg); color: var(--paid); }
-#coach-event-participants .unpaid { background: var(--error-bg); color: var(--error); }
+#coach-event-participants .paid {
+  background: var(--paid-bg);
+  color: var(--paid);
+}
+#coach-event-participants .unpaid {
+  background: var(--error-bg);
+  color: var(--error);
+}
 
 /* Meddelande när en tränare har skapats */
 .admin-ok {
+  margin: 0 0 1rem;
+  padding: 0.6rem 0.75rem;
+  border-radius: 6px;
+  background: var(--paid-bg);
+  color: var(--paid);
+}
 /* ---------- ANMÄLAN: medlemmens aktivitetskort ---------- */
 .success {
   margin: 0 0 1rem;
@@ -409,8 +551,14 @@ dialog.admin-dialog .admin-form { margin: 0; border: none; }
   color: var(--paid);
   font-size: 0.9rem;
 }
-.activity-card.registered { border-color: var(--paid); }
-.activity-card .activity-status { margin-top: 0.4rem; font-weight: 600; color: var(--paid); }
+.activity-card.registered {
+  border-color: var(--paid);
+}
+.activity-card .activity-status {
+  margin-top: 0.4rem;
+  font-weight: 600;
+  color: var(--paid);
+}
 .activity-card .btn-primary,
 .activity-card .btn-ghost {
   width: auto;
@@ -420,5 +568,31 @@ dialog.admin-dialog .admin-form { margin: 0; border: none; }
 }
 
 /* ---------- MINA ANMÄLNINGAR (medlemmens lista) ---------- */
-#member-registrations .table-wrap { max-height: 480px; overflow-y: auto; }
-#member-registrations td .btn-ghost { padding: 0.3rem 0.7rem; font-size: 0.85rem; }
+#member-registrations .table-wrap {
+  max-height: 480px;
+  overflow-y: auto;
+}
+#member-registrations td .btn-ghost {
+  padding: 0.3rem 0.7rem;
+  font-size: 0.85rem;
+}
+
+/* ---------- TRÄNARVY: deltagare och betalstatus ---------- */
+
+#coach-participants {
+  margin-top: 1rem;
+}
+
+#coach-participants h3 {
+  margin: 0 0 0.5rem;
+}
+
+#coach-participants tr.paid td {
+  background: var(--paid-bg);
+  color: var(--paid);
+}
+
+#coach-participants tr.unpaid td {
+  background: var(--error-bg);
+  color: var(--error);
+}
