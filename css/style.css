@@ -400,6 +400,8 @@ dialog.admin-dialog .admin-form { margin: 0; border: none; }
 
 /* Meddelande när en tränare har skapats */
 .admin-ok {
+/* ---------- ANMÄLAN: medlemmens aktivitetskort ---------- */
+.success {
   margin: 0 0 1rem;
   padding: 0.6rem 0.75rem;
   border-radius: 6px;
@@ -407,3 +409,16 @@ dialog.admin-dialog .admin-form { margin: 0; border: none; }
   color: var(--paid);
   font-size: 0.9rem;
 }
+.activity-card.registered { border-color: var(--paid); }
+.activity-card .activity-status { margin-top: 0.4rem; font-weight: 600; color: var(--paid); }
+.activity-card .btn-primary,
+.activity-card .btn-ghost {
+  width: auto;
+  margin-top: 0.5rem;
+  padding: 0.4rem 0.9rem;
+  font-size: 0.85rem;
+}
+
+/* ---------- MINA ANMÄLNINGAR (medlemmens lista) ---------- */
+#member-registrations .table-wrap { max-height: 480px; overflow-y: auto; }
+#member-registrations td .btn-ghost { padding: 0.3rem 0.7rem; font-size: 0.85rem; }
