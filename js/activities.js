@@ -236,7 +236,7 @@ async function ensureParticipantList(activity) {
 async function connectRegistrations() {
   // Om registrations.js inte är inskriven i index.html finns funktionerna inte
   if (typeof connectSharedData !== "function" || typeof registerMember !== "function") {
-    throw new Error("registrations.js saknas på sidan.");
+    throw new Error("registrations.js saknas på sidan eller har ett fel. Öppna konsolen (F12) för att se felet.");
   }
 
   const schedule = await loadSchedule(); // hela schemat (samma som alla andra filer använder)
@@ -328,10 +328,17 @@ async function handleMemberActivityClick(event) {
   const activityId = Number(button.dataset.id);
 
   let result = null;
-  if (button.dataset.action === "register") {
-    result = await registerMemberToActivity(activityId, memberNumber);
-  } else if (button.dataset.action === "unregister") {
-    result = await unregisterMemberFromActivity(activityId, memberNumber);
+  try {
+    if (button.dataset.action === "register") {
+      result = await registerMemberToActivity(activityId, memberNumber);
+    } else if (button.dataset.action === "unregister") {
+      result = await unregisterMemberFromActivity(activityId, memberNumber);
+    }
+  } catch (error) {
+    // Om något går fel (till exempel att registrations.js inte kunde läsas in)
+    // visar vi ett felmeddelande i stället för att ingenting händer
+    console.error(error);
+    result = { ok: false, message: "Det gick inte att utföra ändringen: " + error.message };
   }
 
   if (result !== null) {

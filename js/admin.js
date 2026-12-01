@@ -1,31 +1,48 @@
 "use strict";
 
 /* ------------------------------------------------------------------
-   admin.js: administratörens sida ("Administration")
+   admin.js: administratörens sida ("Administration") och tränarens
+   egna evenemang
 
-   Visar:
+   Administratören kan:
    1. Aktiviteter och anmälningar: välj en aktivitet och se vilka som
       är anmälda och om de har betalat.
       - Träning: betald om medlemmens årsavgift är betald (automatiskt).
       - Evenemang: administratören markerar varje anmälan som betald
         med en knapp. Raden blir då grön.
-   2. Evenemang: administratören kan skapa, redigera och ta bort evenemang.
-   3. Användare: administratören kan skapa, redigera och ta bort medlemmar.
-   4. Lag: administratören kan skapa, redigera och ta bort lag.
+   2. Evenemang: skapa, redigera och ta bort. Ett evenemang kan skapas
+      utan tränare (till exempel en julfest). Då är det bara
+      administratören som kan ändra det.
+   3. Användare: medlemmar och tränare (skapa, redigera, ta bort).
+   4. Lag: skapa, redigera och ta bort.
    5. Medlemmar och årsavgift: alla medlemmar, grön = betald, röd = obetald.
 
+   Tränaren kan (med samma funktioner och samma formulär som admin):
+   - skapa, redigera och ta bort SINA EGNA evenemang
+   - se anmälda och betalstatus för sina evenemang
+
+   Funktioner som tränarvyn (coach-view.js) också kan använda:
+     getActivityParticipants(activity)   vilka som är anmälda
+     isParticipantPaid(activity, member) har medlemmen betalat?
+     openEventForm(activity)             formulär (null = nytt evenemang)
+     deleteEvent(activity)               ta bort ett evenemang
+     canManageEvent(activity)            får den inloggade ändra det?
+
    Antaganden (gruppen kan ändra dem):
-   - "Användare" är medlemmarna i medlemsregistret.
-   - Ett lag är en post i tränarlistan i träningsschemat (lagnamn + tränare).
-     Lagets namn är samma text som medlemmarnas "lag" och träningarnas "namn".
+   - "Användare" är medlemmarna i medlemsregistret och tränarna i schemat.
+   - Ett lag är ett lagnamn. Lagets tränare är den tränare vars "lag"
+     har samma namn. Lagets namn är samma text som medlemmarnas "lag"
+     och träningarnas "namn".
    - Allt sparas i minnet och försvinner när sidan laddas om.
 
    Använder funktioner från de andra filerna:
-   - roles.js:       isAdmin()
+   - roles.js:       isAdmin(), isCoach(), getCoachId()
    - members.js:     loadMembers(), getAllMembers(), hasPaidAnnualFee()
    - activities.js:  loadSchedule(), loadActivities(), getAllActivities(),
                      getAllCoaches(), getCoachById(), todayISO()
    - member-view.js: formatDate()
+   - scripts.js:     USERS (inloggningskonton), renderAdminView() anropas
+                     härifrån för alla roller
 
    Anmälda och betalda sparas i aktiviteten, i två listor med
    medlemsnummer:
@@ -65,6 +82,23 @@ function weekdayOf(isoDate) {
   return WEEKDAYS[new Date(isoDate + "T12:00:00").getDay()];
 }
 
+// Får den inloggade skapa evenemang? Administratören och tränare.
+function canCreateEvent() {
+  return isAdmin() || isCoach();
+}
+
+// Får den inloggade ändra eller ta bort evenemanget?
+// Administratören får ändra alla. Tränaren får bara ändra sina egna.
+function canManageEvent(activity) {
+  if (activity === null || activity === undefined || isEvent(activity) === false) {
+    return false;
+  }
+  if (isAdmin()) {
+    return true;
+  }
+  return isCoach() && activity.tranare_id === getCoachId();
+}
+
 // Skapar rutan "Aktiviteter och anmälningar" i adminvyn om den inte
 // redan finns i index.html
 function ensureActivityCard() {
@@ -86,20 +120,6 @@ function ensureActivityCard() {
     '<button type="button" id="admin-delete-event" class="btn-ghost btn-danger" hidden>Ta bort evenemang</button>' +
     "</div>" +
 
-    '<form id="admin-event-form" class="admin-form" hidden novalidate>' +
-    '<h3 id="admin-event-form-title"></h3>' +
-    '<p id="admin-event-form-error" class="error" role="alert" hidden></p>' +
-    '<label class="field">Namn <input type="text" id="ev-namn" required></label>' +
-    '<label class="field">Datum <input type="date" id="ev-datum" required></label>' +
-    '<label class="field">Tid <input type="time" id="ev-tid" required></label>' +
-    '<label class="field">Plats <input type="text" id="ev-plats" required></label>' +
-    '<label class="field">Tränare <select id="ev-tranare"></select></label>' +
-    '<label class="field">Max antal deltagare <input type="number" id="ev-max" min="1" required></label>' +
-    '<label class="field">Avgift (€) <input type="number" id="ev-avgift" min="0" step="0.01" required></label>' +
-    '<button type="submit" class="btn-primary">Spara</button> ' +
-    '<button type="button" id="ev-cancel" class="btn-ghost">Avbryt</button>' +
-    "</form>" +
-
     '<div id="admin-activities"></div>';
 
   // Lägg rutan först i adminvyn, före listan med medlemmar
@@ -107,7 +127,6 @@ function ensureActivityCard() {
 
   // Koppla knapparna (görs bara en gång, när rutan skapas)
   document.getElementById("admin-activity-select").addEventListener("change", function () {
-    closeEventForm();
     renderAdminActivity();
   });
   document.getElementById("admin-new-event").addEventListener("click", function () {
@@ -119,8 +138,6 @@ function ensureActivityCard() {
   document.getElementById("admin-delete-event").addEventListener("click", function () {
     deleteEvent(currentActivity);
   });
-  document.getElementById("admin-event-form").addEventListener("submit", saveEvent);
-  document.getElementById("ev-cancel").addEventListener("click", closeEventForm);
 }
 
 // Vilka medlemmar är anmälda till aktiviteten?
@@ -185,29 +202,85 @@ function activityLabel(activity) {
   return text;
 }
 
-/* ---------- Skapa, redigera och ta bort evenemang ---------- */
+/* ---------- Skapa, redigera och ta bort evenemang ----------
+   Samma formulär (en dialogruta) används av administratören och av
+   tränarna. Tränaren kan bara skapa evenemang åt sig själv och bara
+   ändra eller ta bort sina egna. */
 
-// Visar formuläret. activity = null ger ett tomt formulär (nytt evenemang).
-async function openEventForm(activity) {
-  if (isAdmin() === false) {
+// Skapar dialogrutan med formuläret (görs en gång)
+function ensureEventDialog() {
+  if (document.getElementById("event-dialog") !== null) {
     return;
   }
 
+  const dialog = document.createElement("dialog");
+  dialog.id = "event-dialog";
+  dialog.className = "admin-dialog";
+  dialog.innerHTML =
+    '<form id="admin-event-form" class="admin-form" novalidate>' +
+    '<h3 id="admin-event-form-title"></h3>' +
+    '<p id="admin-event-form-error" class="error" role="alert" hidden></p>' +
+    '<label class="field">Namn <input type="text" id="ev-namn" required></label>' +
+    '<label class="field">Datum <input type="date" id="ev-datum" required></label>' +
+    '<label class="field">Tid <input type="time" id="ev-tid" required></label>' +
+    '<label class="field">Plats <input type="text" id="ev-plats" required></label>' +
+    '<label class="field">Tränare <select id="ev-tranare"></select></label>' +
+    '<label class="field">Max antal deltagare <input type="number" id="ev-max" min="1" required></label>' +
+    '<label class="field">Avgift (€) <input type="number" id="ev-avgift" min="0" step="0.01" required></label>' +
+    '<button type="submit" class="btn-primary">Spara</button> ' +
+    '<button type="button" id="ev-cancel" class="btn-ghost">Avbryt</button>' +
+    "</form>";
+  document.body.append(dialog);
+
+  document.getElementById("admin-event-form").addEventListener("submit", saveEvent);
+  document.getElementById("ev-cancel").addEventListener("click", closeEventForm);
+  // Stängs rutan på annat sätt (Esc) glömmer vi vilket evenemang som redigerades
+  dialog.addEventListener("close", function () {
+    editingEventId = null;
+  });
+}
+
+// Visar formuläret. activity = null ger ett tomt formulär (nytt evenemang).
+async function openEventForm(activity) {
+  // Kontrollera behörighet: nytt evenemang = admin eller tränare,
+  // ändra = admin eller tränarens eget evenemang
+  if (activity === null || activity === undefined) {
+    if (canCreateEvent() === false) {
+      return;
+    }
+    activity = null;
+  } else if (canManageEvent(activity) === false) {
+    return;
+  }
+
+  ensureEventDialog();
   editingEventId = (activity === null) ? null : activity.id;
 
   document.getElementById("admin-event-form-title").textContent =
     (activity === null) ? "Nytt evenemang" : "Redigera evenemang";
 
-  // Fyll i listan med tränare
+  // Fyll i listan med tränare. Administratören väljer fritt,
+  // tränaren kan bara välja sig själv.
   const coachSelect = document.getElementById("ev-tranare");
   const coaches = await getAllCoaches();
+  const myId = getCoachId();
   coachSelect.replaceChildren();
-  for (let i = 0; i < coaches.length; i++) {
-    const option = document.createElement("option");
-    option.value = coaches[i].tranare_id;
-    option.textContent = coaches[i].namn + " (" + coaches[i].tranare_id + ")";
-    coachSelect.append(option);
+  if (isAdmin()) {
+    // Evenemang kan skapas utan tränare, till exempel en julfest
+    const none = document.createElement("option");
+    none.value = "";
+    none.textContent = "Ingen tränare";
+    coachSelect.append(none);
   }
+  for (let i = 0; i < coaches.length; i++) {
+    if (isAdmin() || coaches[i].tranare_id === myId) {
+      const option = document.createElement("option");
+      option.value = coaches[i].tranare_id;
+      option.textContent = coaches[i].namn + " (" + coaches[i].tranare_id + ")";
+      coachSelect.append(option);
+    }
+  }
+  coachSelect.disabled = (isAdmin() === false);
 
   // Fyll i fälten
   if (activity === null) {
@@ -229,15 +302,18 @@ async function openEventForm(activity) {
   }
 
   document.getElementById("admin-event-form-error").hidden = true;
-  document.getElementById("admin-event-form").hidden = false;
+  const dialog = document.getElementById("event-dialog");
+  if (dialog.open === false) {
+    dialog.showModal();
+  }
   document.getElementById("ev-namn").focus();
 }
 
 // Döljer formuläret
 function closeEventForm() {
-  const form = document.getElementById("admin-event-form");
-  if (form !== null) {
-    form.hidden = true;
+  const dialog = document.getElementById("event-dialog");
+  if (dialog !== null && dialog.open) {
+    dialog.close();
   }
   editingEventId = null;
 }
@@ -249,12 +325,27 @@ function showEventFormError(text) {
   box.hidden = false;
 }
 
+// Ritar om det som påverkas när ett evenemang ändrats
+async function refreshAfterEventChange() {
+  if (isAdmin()) {
+    adminMenuIsFilled = false; // fyll i menyn på nytt
+    await renderAdminActivity();
+  }
+  if (isCoach()) {
+    await renderCoachEventManager();
+  }
+  // Tränarens vanliga tabell (coach-view.js) uppdateras också
+  if (typeof renderCoachView === "function") {
+    await renderCoachView();
+  }
+}
+
 // Sparar formuläret: skapar ett nytt evenemang eller ändrar ett befintligt
 async function saveEvent(event) {
   event.preventDefault();
 
-  // Bara administratören får skapa eller ändra evenemang
-  if (isAdmin() === false) {
+  // Bara administratören och tränare får skapa eller ändra evenemang
+  if (canCreateEvent() === false) {
     return;
   }
 
@@ -262,11 +353,24 @@ async function saveEvent(event) {
   const datum = document.getElementById("ev-datum").value;
   const tid = document.getElementById("ev-tid").value;
   const plats = document.getElementById("ev-plats").value.trim();
-  const tranareId = document.getElementById("ev-tranare").value;
   const max = Number(document.getElementById("ev-max").value);
   const avgift = Number(document.getElementById("ev-avgift").value);
 
-  // Kontrollera det som skrivits in
+  // En tränare kan bara skapa evenemang åt sig själv
+  let tranareId = document.getElementById("ev-tranare").value;
+  if (isAdmin() === false) {
+    tranareId = getCoachId();
+  }
+
+  // Kontrollera det som skrivits in. Bara administratören kan välja
+  // "Ingen tränare" (tomt värde). En tränare har alltid sig själv.
+  if (tranareId === null) {
+    tranareId = "";
+  }
+  if (isAdmin() === false && tranareId === "") {
+    showEventFormError("Tränare saknas.");
+    return;
+  }
   if (namn === "" || datum === "" || tid === "" || plats === "") {
     showEventFormError("Fyll i namn, datum, tid och plats.");
     return;
@@ -280,8 +384,14 @@ async function saveEvent(event) {
     return;
   }
 
-  const coach = await getCoachById(tranareId);
-  const coachName = (coach === null) ? "" : coach.namn;
+  // Tränarens namn. Utan tränare skrivs "–" (det visas på medlemmarnas sida).
+  let coachName = "–";
+  if (tranareId !== "") {
+    const coach = await getCoachById(tranareId);
+    if (coach !== null) {
+      coachName = coach.namn;
+    }
+  }
 
   try {
     const list = await loadActivities(); // själva listan med aktiviteter
@@ -325,6 +435,11 @@ async function saveEvent(event) {
         showEventFormError("Evenemanget hittades inte.");
         return;
       }
+      // Tränaren får bara ändra sina egna evenemang
+      if (canManageEvent(target) === false) {
+        showEventFormError("Du får bara ändra dina egna evenemang.");
+        return;
+      }
       // Max får inte vara lägre än antalet som redan är anmälda
       const registered = Array.isArray(target.deltagare) ? target.deltagare.length : 0;
       if (max < registered) {
@@ -345,17 +460,17 @@ async function saveEvent(event) {
     }
 
     closeEventForm();
-    adminMenuIsFilled = false; // fyll i menyn på nytt
-    await renderAdminActivity();
+    await refreshAfterEventChange();
 
   } catch (error) {
     showEventFormError("Kunde inte spara: " + error.message);
   }
 }
 
-// Tar bort ett evenemang (efter att administratören har bekräftat)
+// Tar bort ett evenemang (efter att användaren har bekräftat)
 async function deleteEvent(activity) {
-  if (isAdmin() === false || activity === null || isEvent(activity) === false) {
+  // Administratören får ta bort alla, tränaren bara sina egna
+  if (canManageEvent(activity) === false) {
     return;
   }
 
@@ -373,8 +488,184 @@ async function deleteEvent(activity) {
   }
 
   closeEventForm();
-  adminMenuIsFilled = false; // fyll i menyn på nytt
-  await renderAdminActivity();
+  await refreshAfterEventChange();
+}
+
+/* ---------- Tränarens egna evenemang ---------- */
+
+// Vilket evenemang som visar sina deltagare just nu (null = inget)
+let coachShownEventId = null;
+
+// Skapar rutan "Mina egna evenemang" i tränarvyn (om den inte redan finns)
+function ensureCoachEventManager() {
+  let card = document.getElementById("coach-event-manager");
+  if (card !== null) {
+    return card;
+  }
+
+  const view = document.getElementById("mina-evenemang");
+  if (view === null) {
+    return null;
+  }
+
+  card = document.createElement("article");
+  card.id = "coach-event-manager";
+  card.className = "card card-wide";
+  card.innerHTML =
+    "<h2>Mina egna evenemang</h2>" +
+    '<p class="muted">Här kan du skapa, ändra och ta bort dina egna evenemang.</p>' +
+    '<div class="admin-toolbar">' +
+    '<button type="button" id="coach-new-event" class="btn-ghost">Nytt evenemang</button></div>' +
+    '<div id="coach-events"></div>' +
+    '<div id="coach-event-participants"></div>';
+  view.append(card);
+
+  document.getElementById("coach-new-event").addEventListener("click", function () {
+    openEventForm(null);
+  });
+  return card;
+}
+
+// Tar bort rutan när den inloggade inte är tränare
+function clearCoachEventManager() {
+  const card = document.getElementById("coach-event-manager");
+  if (card !== null) {
+    card.remove();
+  }
+  coachShownEventId = null;
+}
+
+// Visar deltagarna och betalstatus för ett av tränarens evenemang.
+// Använder samma funktioner som adminvyn.
+async function showCoachParticipants(activity) {
+  const box = document.getElementById("coach-event-participants");
+  if (box === null || canManageEvent(activity) === false) {
+    return;
+  }
+  coachShownEventId = activity.id;
+
+  const participants = await getActivityParticipants(activity);
+  box.replaceChildren();
+
+  const heading = document.createElement("h3");
+  heading.textContent = "Deltagare: " + activity.namn;
+  box.append(heading);
+
+  if (participants.length === 0) {
+    const empty = document.createElement("p");
+    empty.className = "muted";
+    empty.textContent = "Ingen är anmäld än.";
+    box.append(empty);
+    return;
+  }
+
+  for (let i = 0; i < participants.length; i++) {
+    const paid = await isParticipantPaid(activity, participants[i]);
+    const row = document.createElement("p");
+    row.className = paid ? "paid" : "unpaid";
+    row.textContent = participants[i].fornamn + " " + participants[i].efternamn +
+      " (" + participants[i].medlemsnummer + ") – " + (paid ? "Betald" : "Obetald");
+    box.append(row);
+  }
+}
+
+// Ritar tabellen med tränarens egna evenemang
+async function renderCoachEventManager() {
+  if (isCoach() === false) {
+    return;
+  }
+  const card = ensureCoachEventManager();
+  if (card === null) {
+    return;
+  }
+
+  const box = document.getElementById("coach-events");
+  try {
+    const coachId = getCoachId();
+    const all = await getAllActivities();
+    const mine = [];
+    for (let i = 0; i < all.length; i++) {
+      if (isEvent(all[i]) && all[i].tranare_id === coachId) {
+        mine.push(all[i]);
+      }
+    }
+    mine.sort(function (a, b) {
+      return (a.datum + a.tid).localeCompare(b.datum + b.tid);
+    });
+
+    box.replaceChildren();
+    document.getElementById("coach-event-participants").replaceChildren();
+
+    if (mine.length === 0) {
+      box.textContent = "Du har inga egna evenemang än.";
+      return;
+    }
+
+    const wrap = document.createElement("div");
+    wrap.className = "table-wrap";
+    const table = document.createElement("table");
+    table.className = "data";
+
+    const headRow = table.createTHead().insertRow();
+    const headings = ["När", "Evenemang", "Plats", "Anmälda", "Avgift", ""];
+    for (let i = 0; i < headings.length; i++) {
+      const th = document.createElement("th");
+      th.textContent = headings[i];
+      headRow.append(th);
+    }
+
+    const tbody = table.createTBody();
+    for (let i = 0; i < mine.length; i++) {
+      const activity = mine[i];
+      const registered = Array.isArray(activity.deltagare) ? activity.deltagare.length : 0;
+
+      const row = tbody.insertRow();
+      row.insertCell().textContent =
+        activity.veckodag.slice(0, 3) + " " + formatDate(activity.datum) + " kl. " + activity.tid;
+      row.insertCell().textContent = activity.namn;
+      row.insertCell().textContent = activity.plats;
+      row.insertCell().textContent = registered + " av " + activity.max_deltagare;
+      row.insertCell().textContent =
+        (activity.avgift_eur === undefined ? "–" : activity.avgift_eur + " €");
+
+      const actions = row.insertCell();
+      const showButton = document.createElement("button");
+      showButton.type = "button";
+      showButton.className = "btn-ghost";
+      showButton.textContent = "Deltagare";
+      showButton.addEventListener("click", function () {
+        showCoachParticipants(activity);
+      });
+      const editButton = document.createElement("button");
+      editButton.type = "button";
+      editButton.className = "btn-ghost";
+      editButton.textContent = "Redigera";
+      editButton.addEventListener("click", function () {
+        openEventForm(activity);
+      });
+      const deleteButton = document.createElement("button");
+      deleteButton.type = "button";
+      deleteButton.className = "btn-ghost btn-danger";
+      deleteButton.textContent = "Ta bort";
+      deleteButton.addEventListener("click", function () {
+        deleteEvent(activity);
+      });
+      actions.append(showButton, editButton, deleteButton);
+    }
+
+    wrap.append(table);
+    box.append(wrap);
+
+    // Visa deltagarna igen om de visades innan
+    for (let i = 0; i < mine.length; i++) {
+      if (mine[i].id === coachShownEventId) {
+        await showCoachParticipants(mine[i]);
+      }
+    }
+
+  } catch (error) {
+    box.textContent = "Kunde inte läsa evenemangen: " + error.message;
+  }
 }
 
 /* ---------- 1. Aktiviteter och anmälningar ---------- */
@@ -448,7 +739,8 @@ async function renderAdminActivity() {
       " av " + activity.max_deltagare + ". Betalda: " + paidCount + "." +
       (isEvent(activity) && activity.avgift_eur !== undefined
         ? " Avgift: " + activity.avgift_eur + " €."
-        : "");
+        : "") +
+      (isEvent(activity) ? " Tränare: " + activity.tranare_namn + "." : "");
     const note = document.createElement("p");
     note.className = "muted";
     note.textContent = isEvent(activity)
@@ -555,18 +847,34 @@ let editingUserNumber = null;
 // Det som står i sökrutan
 let userSearchText = "";
 
-// Alla lagnamn, i bokstavsordning (lagen finns i tränarlistan)
+// Alla lagnamn, i bokstavsordning. Ett lag finns om någon tränare eller
+// medlem har det som "lag", eller om det skapats utan tränare (adminExtraTeams).
 async function getTeamNames() {
   const coaches = await getAllCoaches();
+  const members = await getAllMembers();
   const names = [];
+
   for (let i = 0; i < coaches.length; i++) {
     if (coaches[i].lag !== "" && names.includes(coaches[i].lag) === false) {
       names.push(coaches[i].lag);
     }
   }
+  for (let i = 0; i < members.length; i++) {
+    if (members[i].lag !== "" && names.includes(members[i].lag) === false) {
+      names.push(members[i].lag);
+    }
+  }
+  for (let i = 0; i < adminExtraTeams.length; i++) {
+    if (names.includes(adminExtraTeams[i]) === false) {
+      names.push(adminExtraTeams[i]);
+    }
+  }
   names.sort();
   return names;
 }
+
+// Lag som skapats utan tränare och utan medlemmar (finns bara här)
+let adminExtraTeams = [];
 
 // Nästa lediga medlemsnummer, till exempel "EIF-1360"
 function nextMemberNumber(members) {
@@ -590,7 +898,8 @@ function defaultFeeFor(lag, members) {
   return 150;
 }
 
-// Skapar rutorna "Användare" och "Lag" i adminvyn om de inte redan finns
+// Skapar rutorna "Användare (medlemmar)", "Användare (tränare)" och "Lag"
+// i adminvyn om de inte redan finns
 function ensureManageCards() {
   if (document.getElementById("admin-users") !== null) {
     return;
@@ -598,7 +907,7 @@ function ensureManageCards() {
 
   const activityCard = document.getElementById("admin-activities").closest("article");
 
-  // ---- Rutan "Användare" ----
+  // ---- Rutan "Användare (medlemmar)" ----
   const usersCard = document.createElement("article");
   usersCard.className = "card card-wide";
   usersCard.innerHTML =
@@ -626,6 +935,25 @@ function ensureManageCards() {
 
     '<div id="admin-users"></div>';
 
+  // ---- Rutan "Användare (tränare)" ----
+  const trainersCard = document.createElement("article");
+  trainersCard.className = "card card-wide";
+  trainersCard.innerHTML =
+    "<h2>Användare (tränare)</h2>" +
+    '<div class="admin-toolbar">' +
+    '<button type="button" id="admin-new-trainer" class="btn-ghost">Ny tränare</button></div>' +
+    '<p id="admin-trainer-message" role="status" hidden></p>' +
+
+    '<form id="admin-trainer-form" class="admin-form" hidden novalidate>' +
+    '<h3 id="admin-trainer-form-title"></h3>' +
+    '<p id="admin-trainer-form-error" class="error" role="alert" hidden></p>' +
+    '<label class="field">Tränarens namn <input type="text" id="tr-namn" required></label>' +
+    '<button type="submit" class="btn-primary">Spara</button> ' +
+    '<button type="button" id="tr-cancel" class="btn-ghost">Avbryt</button>' +
+    "</form>" +
+
+    '<div id="admin-trainers"></div>';
+
   // ---- Rutan "Lag" ----
   const teamsCard = document.createElement("article");
   teamsCard.className = "card card-wide";
@@ -639,14 +967,14 @@ function ensureManageCards() {
     '<h3 id="admin-team-form-title"></h3>' +
     '<p id="admin-team-form-error" class="error" role="alert" hidden></p>' +
     '<label class="field">Lagets namn <input type="text" id="t-lag" required></label>' +
-    '<label class="field">Tränarens namn <input type="text" id="t-tranare" required></label>' +
+    '<label class="field">Lagets tränare <select id="t-tranare"></select></label>' +
     '<button type="submit" class="btn-primary">Spara</button> ' +
     '<button type="button" id="t-cancel" class="btn-ghost">Avbryt</button>' +
     "</form>" +
 
     '<div id="admin-teams"></div>';
 
-  activityCard.after(usersCard, teamsCard);
+  activityCard.after(usersCard, trainersCard, teamsCard);
 
   // Koppla knapparna (görs bara en gång)
   document.getElementById("admin-user-search").addEventListener("input", function (event) {
@@ -658,6 +986,12 @@ function ensureManageCards() {
   });
   document.getElementById("admin-user-form").addEventListener("submit", saveUser);
   document.getElementById("u-cancel").addEventListener("click", closeUserForm);
+
+  document.getElementById("admin-new-trainer").addEventListener("click", function () {
+    openTrainerForm(null);
+  });
+  document.getElementById("admin-trainer-form").addEventListener("submit", saveTrainer);
+  document.getElementById("tr-cancel").addEventListener("click", closeTrainerForm);
 
   document.getElementById("admin-new-team").addEventListener("click", function () {
     openTeamForm(null);
@@ -774,6 +1108,7 @@ async function saveUser(event) {
   try {
     const members = await loadMembers(); // själva listan med medlemmar
     let target = null;
+    let oldLag = null; // medlemmens lag innan ändringen (för att flytta anmälningar)
 
     if (editingUserNumber === null) {
       // ---- Skapa ny medlem ----
@@ -801,6 +1136,7 @@ async function saveUser(event) {
         showUserFormError("Medlemmen hittades inte.");
         return;
       }
+      oldLag = target.lag;
       target.fornamn = fornamn;
       target.efternamn = efternamn;
       target.fodelsear = fodelsear;
@@ -828,11 +1164,45 @@ async function saveUser(event) {
       target.arsavgift.betalningssatt = null;
     }
 
+    // Medlemmen är anmäld till sitt lags träningar från början
+    await syncMemberTrainings(target, oldLag);
+
     closeUserForm();
     await refreshAdminView();
 
   } catch (error) {
     showUserFormError("Kunde inte spara: " + error.message);
+  }
+}
+
+// Håller träningarnas anmälningslistor i takt med medlemmens lag.
+// Gäller bara träningar som redan har en egen lista "deltagare"
+// (träningar utan lista räknas direkt från laget).
+async function syncMemberTrainings(member, oldLag) {
+  const activities = await loadActivities();
+
+  for (let i = 0; i < activities.length; i++) {
+    const activity = activities[i];
+    if (isEvent(activity) || Array.isArray(activity.deltagare) === false) {
+      continue;
+    }
+
+    // Lämnar medlemmen sitt gamla lag tas anmälan till det lagets träningar bort
+    if (oldLag !== null && oldLag !== member.lag && activity.namn === oldLag) {
+      const pos = activity.deltagare.indexOf(member.medlemsnummer);
+      if (pos !== -1) {
+        activity.deltagare.splice(pos, 1);
+      }
+    }
+
+    // Det nya lagets träningar: anmäld, om det finns plats
+    if (activity.namn === member.lag &&
+        activity.deltagare.includes(member.medlemsnummer) === false &&
+        activity.deltagare.length < activity.max_deltagare) {
+      activity.deltagare.push(member.medlemsnummer);
+    }
+
+    activity.antal_anmälda = activity.deltagare.length;
   }
 }
 
@@ -957,10 +1327,10 @@ async function renderAdminUsers() {
   }
 }
 
-/* ---------- 5. Lag: skapa, redigera, ta bort ---------- */
+/* ---------- 5. Användare (tränare): skapa, redigera, ta bort ---------- */
 
-// Vilket lag som redigeras (tränarens id). null = nytt lag.
-let editingTeamId = null;
+// Vilken tränare som redigeras (tränar-id). null = ny tränare.
+let editingTrainerId = null;
 
 // Nästa lediga tränar-id, till exempel "TR-17"
 function nextCoachId(coaches) {
@@ -974,17 +1344,330 @@ function nextCoachId(coaches) {
   return "TR-" + String(highest + 1).padStart(2, "0");
 }
 
-// Visar formuläret. coach = null ger ett tomt formulär (nytt lag).
-function openTeamForm(coach) {
+// Användarnamnet som en ny tränare får, till exempel "tranare17"
+function loginNameFor(coachId) {
+  return "tranare" + Number(coachId.replace("TR-", ""));
+}
+
+// Håller inloggningskontona (USERS i scripts.js) i takt med tränarlistan.
+// removeIt = true tar bort kontona. Annars skapas ett konto om det saknas,
+// och namnet uppdateras på de som redan finns.
+// Ger användarnamnet, eller null om USERS inte finns på sidan.
+function syncCoachLogins(coach, removeIt) {
+  if (typeof USERS === "undefined") {
+    return null;
+  }
+
+  let found = 0;
+  const keys = Object.keys(USERS);
+  for (let i = 0; i < keys.length; i++) {
+    if (USERS[keys[i]].tranareId === coach.tranare_id) {
+      found++;
+      if (removeIt) {
+        delete USERS[keys[i]];
+      } else {
+        USERS[keys[i]].name = coach.namn;
+      }
+    }
+  }
+  if (removeIt) {
+    return null;
+  }
+
+  const username = loginNameFor(coach.tranare_id);
+  if (found === 0) {
+    USERS[username] = {
+      password: "tranare123",
+      name: coach.namn,
+      role: "tranare",
+      tranareId: coach.tranare_id
+    };
+  }
+  return username;
+}
+
+// Tränarens användarnamn (det första kontot), eller "–" om det saknas
+function findLoginName(coachId) {
+  if (typeof USERS === "undefined") {
+    return "–";
+  }
+  const keys = Object.keys(USERS);
+  for (let i = 0; i < keys.length; i++) {
+    if (USERS[keys[i]].tranareId === coachId) {
+      return keys[i];
+    }
+  }
+  return "–";
+}
+
+// Visar ett meddelande över tränarlistan. kind = "success" eller "error".
+function showTrainerMessage(text, kind) {
+  const box = document.getElementById("admin-trainer-message");
+  box.textContent = text;
+  box.className = (kind === "success") ? "admin-ok" : "error";
+  box.hidden = false;
+}
+
+// Visar formuläret. coach = null ger ett tomt formulär (ny tränare).
+function openTrainerForm(coach) {
   if (isAdmin() === false) {
     return;
   }
 
-  editingTeamId = (coach === null) ? null : coach.tranare_id;
+  editingTrainerId = (coach === null) ? null : coach.tranare_id;
+  document.getElementById("admin-trainer-form-title").textContent =
+    (coach === null) ? "Ny tränare" : "Redigera tränare " + coach.tranare_id;
+  document.getElementById("tr-namn").value = (coach === null) ? "" : coach.namn;
+
+  document.getElementById("admin-trainer-message").hidden = true;
+  document.getElementById("admin-trainer-form-error").hidden = true;
+  document.getElementById("admin-trainer-form").hidden = false;
+  document.getElementById("tr-namn").focus();
+}
+
+function closeTrainerForm() {
+  const form = document.getElementById("admin-trainer-form");
+  if (form !== null) {
+    form.hidden = true;
+  }
+  editingTrainerId = null;
+}
+
+function showTrainerFormError(text) {
+  const box = document.getElementById("admin-trainer-form-error");
+  box.textContent = text;
+  box.hidden = false;
+}
+
+// Sparar formuläret: skapar en ny tränare eller ändrar en befintlig
+async function saveTrainer(event) {
+  event.preventDefault();
+
+  // Bara administratören får skapa eller ändra tränare
+  if (isAdmin() === false) {
+    return;
+  }
+
+  const namn = document.getElementById("tr-namn").value.trim();
+  if (namn === "") {
+    showTrainerFormError("Fyll i tränarens namn.");
+    return;
+  }
+
+  try {
+    const schedule = await loadSchedule();
+    const coaches = schedule.tranare;
+    let message = "Tränaren sparades.";
+
+    if (editingTrainerId === null) {
+      // ---- Skapa ny tränare (utan lag, lag väljs under "Lag") ----
+      const coach = { tranare_id: nextCoachId(coaches), namn: namn, lag: "" };
+      coaches.push(coach);
+
+      // Tränaren får ett konto som kan logga in
+      const username = syncCoachLogins(coach, false);
+      message = "Tränaren " + namn + " (" + coach.tranare_id + ") skapades.";
+      if (username !== null) {
+        message += " Inloggning: " + username + " / tranare123.";
+      }
+
+    } else {
+      // ---- Redigera befintlig tränare ----
+      let coach = null;
+      for (let i = 0; i < coaches.length; i++) {
+        if (coaches[i].tranare_id === editingTrainerId) {
+          coach = coaches[i];
+        }
+      }
+      if (coach === null) {
+        showTrainerFormError("Tränaren hittades inte.");
+        return;
+      }
+
+      // Byter tränaren namn ändras namnet i hens aktiviteter och på kontot
+      coach.namn = namn;
+      for (let i = 0; i < schedule.aktiviteter.length; i++) {
+        if (schedule.aktiviteter[i].tranare_id === coach.tranare_id) {
+          schedule.aktiviteter[i].tranare_namn = namn;
+        }
+      }
+      syncCoachLogins(coach, false);
+    }
+
+    closeTrainerForm();
+    await refreshAdminView();
+    showTrainerMessage(message, "success");
+
+  } catch (error) {
+    showTrainerFormError("Kunde inte spara: " + error.message);
+  }
+}
+
+// Tar bort en tränare (bara om tränaren inte ansvarar för några aktiviteter)
+async function deleteTrainer(coach) {
+  if (isAdmin() === false || coach === null) {
+    return;
+  }
+
+  document.getElementById("admin-trainer-message").hidden = true;
+
+  const schedule = await loadSchedule();
+  let activityCount = 0;
+  for (let i = 0; i < schedule.aktiviteter.length; i++) {
+    if (schedule.aktiviteter[i].tranare_id === coach.tranare_id) {
+      activityCount++;
+    }
+  }
+
+  if (activityCount > 0) {
+    showTrainerMessage(
+      coach.namn + " ansvarar för " + activityCount + " aktiviteter. " +
+      "Byt tränare på laget under Lag, eller ta bort evenemangen, först.",
+      "error"
+    );
+    return;
+  }
+
+  const sure = confirm('Ta bort tränaren "' + coach.namn + '" (' + coach.tranare_id +
+    ")? Tränarens inloggning tas också bort.");
+  if (sure === false) {
+    return;
+  }
+
+  const index = schedule.tranare.indexOf(coach);
+  if (index !== -1) {
+    schedule.tranare.splice(index, 1);
+  }
+  syncCoachLogins(coach, true);
+
+  closeTrainerForm();
+  await refreshAdminView();
+}
+
+// Visar tabellen med tränare
+async function renderAdminTrainers() {
+  const box = document.getElementById("admin-trainers");
+  if (box === null) {
+    return;
+  }
+
+  try {
+    const schedule = await loadSchedule();
+    const coaches = schedule.tranare;
+
+    box.replaceChildren();
+
+    const wrap = document.createElement("div");
+    wrap.className = "table-wrap";
+    const table = document.createElement("table");
+    table.className = "data";
+
+    const headRow = table.createTHead().insertRow();
+    const headings = ["Namn", "Tränar-id", "Lag", "Aktiviteter", "Användarnamn", ""];
+    for (let i = 0; i < headings.length; i++) {
+      const th = document.createElement("th");
+      th.textContent = headings[i];
+      headRow.append(th);
+    }
+
+    const tbody = table.createTBody();
+    for (let i = 0; i < coaches.length; i++) {
+      const coach = coaches[i];
+
+      let activityCount = 0;
+      for (let j = 0; j < schedule.aktiviteter.length; j++) {
+        if (schedule.aktiviteter[j].tranare_id === coach.tranare_id) {
+          activityCount++;
+        }
+      }
+
+      const row = tbody.insertRow();
+      row.insertCell().textContent = coach.namn;
+      row.insertCell().textContent = coach.tranare_id;
+      row.insertCell().textContent = (coach.lag === "") ? "–" : coach.lag;
+      row.insertCell().textContent = activityCount;
+      row.insertCell().textContent = findLoginName(coach.tranare_id);
+
+      const actions = row.insertCell();
+      const editButton = document.createElement("button");
+      editButton.type = "button";
+      editButton.className = "btn-ghost";
+      editButton.textContent = "Redigera";
+      editButton.addEventListener("click", function () {
+        openTrainerForm(coach);
+      });
+      const deleteButton = document.createElement("button");
+      deleteButton.type = "button";
+      deleteButton.className = "btn-ghost btn-danger";
+      deleteButton.textContent = "Ta bort";
+      deleteButton.addEventListener("click", function () {
+        deleteTrainer(coach);
+      });
+      actions.append(editButton, deleteButton);
+    }
+
+    wrap.append(table);
+    box.append(wrap);
+
+  } catch (error) {
+    box.textContent = "Kunde inte läsa tränarna: " + error.message;
+  }
+}
+
+/* ---------- 6. Lag: skapa, redigera, ta bort ---------- */
+
+// Vilket lag som redigeras (lagets namn). null = nytt lag.
+let editingTeamName = null;
+
+// Räknar lagets träningar (aktiviteter som heter som laget, inte evenemang)
+function countTeamTrainings(teamName, activities) {
+  let count = 0;
+  for (let i = 0; i < activities.length; i++) {
+    if (isEvent(activities[i]) === false && activities[i].namn === teamName) {
+      count++;
+    }
+  }
+  return count;
+}
+
+// Visar formuläret. teamName = null ger ett tomt formulär (nytt lag).
+async function openTeamForm(teamName) {
+  if (isAdmin() === false) {
+    return;
+  }
+
+  const schedule = await loadSchedule();
+  const trainings = (teamName === null) ? 0 : countTeamTrainings(teamName, schedule.aktiviteter);
+
+  editingTeamName = teamName;
   document.getElementById("admin-team-form-title").textContent =
-    (coach === null) ? "Nytt lag" : "Redigera lag";
-  document.getElementById("t-lag").value = (coach === null) ? "" : coach.lag;
-  document.getElementById("t-tranare").value = (coach === null) ? "" : coach.namn;
+    (teamName === null) ? "Nytt lag" : "Redigera lag";
+  document.getElementById("t-lag").value = (teamName === null) ? "" : teamName;
+
+  // Tränare: de som inte har något lag, plus lagets nuvarande tränare.
+  // Ett lag med träningar måste ha en tränare.
+  const select = document.getElementById("t-tranare");
+  select.replaceChildren();
+  if (trainings === 0) {
+    const none = document.createElement("option");
+    none.value = "";
+    none.textContent = "Ingen tränare";
+    select.append(none);
+  }
+  let current = "";
+  for (let i = 0; i < schedule.tranare.length; i++) {
+    const coach = schedule.tranare[i];
+    if (coach.lag === "" || (teamName !== null && coach.lag === teamName)) {
+      const option = document.createElement("option");
+      option.value = coach.tranare_id;
+      option.textContent = coach.namn + " (" + coach.tranare_id + ")";
+      select.append(option);
+      if (teamName !== null && coach.lag === teamName && current === "") {
+        current = coach.tranare_id;
+      }
+    }
+  }
+  select.value = current;
 
   document.getElementById("admin-team-message").hidden = true;
   document.getElementById("admin-team-form-error").hidden = true;
@@ -997,7 +1680,7 @@ function closeTeamForm() {
   if (form !== null) {
     form.hidden = true;
   }
-  editingTeamId = null;
+  editingTeamName = null;
 }
 
 function showTeamFormError(text) {
@@ -1015,73 +1698,102 @@ async function saveTeam(event) {
     return;
   }
 
-  const lag = document.getElementById("t-lag").value.trim();
-  const tranare = document.getElementById("t-tranare").value.trim();
+  const name = document.getElementById("t-lag").value.trim();
+  const chosenId = document.getElementById("t-tranare").value; // "" = ingen tränare
 
-  if (lag === "" || tranare === "") {
-    showTeamFormError("Fyll i lagets namn och tränarens namn.");
+  if (name === "") {
+    showTeamFormError("Fyll i lagets namn.");
     return;
   }
 
   try {
-    const schedule = await loadSchedule();
-    const coaches = schedule.tranare;
-
     // Två lag får inte heta lika
-    for (let i = 0; i < coaches.length; i++) {
-      if (coaches[i].lag.toLowerCase() === lag.toLowerCase() &&
-          coaches[i].tranare_id !== editingTeamId) {
-        showTeamFormError("Det finns redan ett lag som heter " + coaches[i].lag + ".");
+    const names = await getTeamNames();
+    for (let i = 0; i < names.length; i++) {
+      if (names[i].toLowerCase() === name.toLowerCase() && names[i] !== editingTeamName) {
+        showTeamFormError("Det finns redan ett lag som heter " + names[i] + ".");
         return;
       }
     }
 
-    if (editingTeamId === null) {
+    const schedule = await loadSchedule();
+    const coaches = schedule.tranare;
+    const activities = schedule.aktiviteter;
+
+    // Den tränare som valts i listan
+    let chosen = null;
+    for (let i = 0; i < coaches.length; i++) {
+      if (coaches[i].tranare_id === chosenId) {
+        chosen = coaches[i];
+      }
+    }
+
+    if (editingTeamName === null) {
       // ---- Skapa nytt lag ----
-      coaches.push({ tranare_id: nextCoachId(coaches), namn: tranare, lag: lag });
+      if (chosen !== null) {
+        chosen.lag = name;
+      } else {
+        adminExtraTeams.push(name);
+      }
 
     } else {
       // ---- Redigera befintligt lag ----
-      let coach = null;
-      for (let i = 0; i < coaches.length; i++) {
-        if (coaches[i].tranare_id === editingTeamId) {
-          coach = coaches[i];
-        }
-      }
-      if (coach === null) {
-        showTeamFormError("Laget hittades inte.");
-        return;
-      }
-
-      const oldName = coach.lag;
-      const members = await loadMembers();
-      const activities = schedule.aktiviteter;
+      const oldName = editingTeamName;
 
       // Byter laget namn ändras namnet överallt där det används
-      if (oldName !== lag) {
+      if (oldName !== name) {
+        const members = await loadMembers();
         for (let i = 0; i < members.length; i++) {
           if (members[i].lag === oldName) {
-            members[i].lag = lag;
+            members[i].lag = name;
           }
         }
         for (let i = 0; i < activities.length; i++) {
           if (isEvent(activities[i]) === false && activities[i].namn === oldName) {
-            activities[i].namn = lag;
+            activities[i].namn = name;
+          }
+        }
+        for (let i = 0; i < coaches.length; i++) {
+          if (coaches[i].lag === oldName) {
+            coaches[i].lag = name;
+          }
+        }
+        for (let i = 0; i < adminExtraTeams.length; i++) {
+          if (adminExtraTeams[i] === oldName) {
+            adminExtraTeams[i] = name;
           }
         }
       }
 
-      // Byter tränaren namn ändras namnet i hens aktiviteter
-      if (coach.namn !== tranare) {
-        for (let i = 0; i < activities.length; i++) {
-          if (activities[i].tranare_id === coach.tranare_id) {
-            activities[i].tranare_namn = tranare;
-          }
+      // Byter laget tränare flyttas lagets träningar till den nya tränaren
+      let currentCoach = null;
+      for (let i = 0; i < coaches.length; i++) {
+        if (coaches[i].lag === name) {
+          currentCoach = coaches[i];
         }
       }
+      const currentId = (currentCoach === null) ? "" : currentCoach.tranare_id;
 
-      coach.lag = lag;
-      coach.namn = tranare;
+      if (chosenId !== currentId) {
+        if (chosenId === "" && countTeamTrainings(name, activities) > 0) {
+          showTeamFormError("Ett lag med träningar måste ha en tränare.");
+          return;
+        }
+        if (currentCoach !== null) {
+          currentCoach.lag = "";
+        }
+        if (chosen !== null) {
+          chosen.lag = name;
+          for (let i = 0; i < activities.length; i++) {
+            if (isEvent(activities[i]) === false && activities[i].namn === name) {
+              activities[i].tranare_id = chosen.tranare_id;
+              activities[i].tranare_namn = chosen.namn;
+            }
+          }
+        } else if (adminExtraTeams.includes(name) === false) {
+          adminExtraTeams.push(name);
+        }
+      }
     }
 
     closeTeamForm();
@@ -1092,9 +1804,9 @@ async function saveTeam(event) {
   }
 }
 
-// Tar bort ett lag (bara om det inte har några medlemmar eller evenemang)
-async function deleteTeam(coach) {
-  if (isAdmin() === false || coach === null) {
+// Tar bort ett lag (bara om det inte har några medlemmar)
+async function deleteTeam(teamName) {
+  if (isAdmin() === false || teamName === null) {
     return;
   }
 
@@ -1107,36 +1819,21 @@ async function deleteTeam(coach) {
 
   let memberCount = 0;
   for (let i = 0; i < members.length; i++) {
-    if (members[i].lag === coach.lag) {
+    if (members[i].lag === teamName) {
       memberCount++;
     }
   }
-  let eventCount = 0;
-  let trainingCount = 0;
-  for (let i = 0; i < activities.length; i++) {
-    if (activities[i].tranare_id === coach.tranare_id && isEvent(activities[i])) {
-      eventCount++;
-    }
-    if (activities[i].namn === coach.lag && isEvent(activities[i]) === false) {
-      trainingCount++;
-    }
-  }
-
   if (memberCount > 0) {
-    message.textContent = "Laget " + coach.lag + " har " + memberCount +
+    message.textContent = "Laget " + teamName + " har " + memberCount +
       " medlemmar. Flytta eller ta bort dem först.";
     message.hidden = false;
     return;
   }
-  if (eventCount > 0) {
-    message.textContent = "Tränaren har " + eventCount +
-      " evenemang. Ta bort eller flytta dem först.";
-    message.hidden = false;
-    return;
-  }
 
+  const trainingCount = countTeamTrainings(teamName, activities);
   const sure = confirm(
-    'Ta bort laget "' + coach.lag + '"? Lagets ' + trainingCount + " träningar tas också bort."
+    'Ta bort laget "' + teamName + '"? Lagets ' + trainingCount +
+    " träningar tas också bort. Tränaren finns kvar."
   );
   if (sure === false) {
     return;
@@ -1144,15 +1841,20 @@ async function deleteTeam(coach) {
 
   // Ta bort lagets träningar
   for (let i = activities.length - 1; i >= 0; i--) {
-    if (activities[i].namn === coach.lag && isEvent(activities[i]) === false) {
+    if (isEvent(activities[i]) === false && activities[i].namn === teamName) {
       activities.splice(i, 1);
     }
   }
-  // Ta bort laget (tränarposten)
-  const index = schedule.tranare.indexOf(coach);
-  if (index !== -1) {
-    schedule.tranare.splice(index, 1);
+  // Tränaren blir utan lag
+  for (let i = 0; i < schedule.tranare.length; i++) {
+    if (schedule.tranare[i].lag === teamName) {
+      schedule.tranare[i].lag = "";
+    }
   }
+  // Ta bort laget ur listan över lag utan tränare
+  adminExtraTeams = adminExtraTeams.filter(function (name) {
+    return name !== teamName;
+  });
 
   closeTeamForm();
   await refreshAdminView();
@@ -1168,8 +1870,7 @@ async function renderAdminTeams() {
   try {
     const schedule = await loadSchedule();
     const members = await getAllMembers();
-    const coaches = schedule.tranare;
-    const activities = schedule.aktiviteter;
+    const names = await getTeamNames();
 
     box.replaceChildren();
 
@@ -1187,27 +1888,27 @@ async function renderAdminTeams() {
     }
 
     const tbody = table.createTBody();
-    for (let i = 0; i < coaches.length; i++) {
-      const coach = coaches[i];
+    for (let i = 0; i < names.length; i++) {
+      const name = names[i];
 
       let memberCount = 0;
       for (let j = 0; j < members.length; j++) {
-        if (members[j].lag === coach.lag) {
+        if (members[j].lag === name) {
           memberCount++;
         }
       }
-      let trainingCount = 0;
-      for (let j = 0; j < activities.length; j++) {
-        if (activities[j].namn === coach.lag && isEvent(activities[j]) === false) {
-          trainingCount++;
+      const coachNames = [];
+      for (let j = 0; j < schedule.tranare.length; j++) {
+        if (schedule.tranare[j].lag === name) {
+          coachNames.push(schedule.tranare[j].namn + " (" + schedule.tranare[j].tranare_id + ")");
         }
       }
 
       const row = tbody.insertRow();
-      row.insertCell().textContent = coach.lag;
-      row.insertCell().textContent = coach.namn + " (" + coach.tranare_id + ")";
+      row.insertCell().textContent = name;
+      row.insertCell().textContent = (coachNames.length === 0) ? "–" : coachNames.join(", ");
       row.insertCell().textContent = memberCount;
-      row.insertCell().textContent = trainingCount;
+      row.insertCell().textContent = countTeamTrainings(name, schedule.aktiviteter);
 
       const actions = row.insertCell();
       const editButton = document.createElement("button");
@@ -1215,14 +1916,14 @@ async function renderAdminTeams() {
       editButton.className = "btn-ghost";
       editButton.textContent = "Redigera";
       editButton.addEventListener("click", function () {
-        openTeamForm(coach);
+        openTeamForm(name);
       });
       const deleteButton = document.createElement("button");
       deleteButton.type = "button";
       deleteButton.className = "btn-ghost btn-danger";
       deleteButton.textContent = "Ta bort";
       deleteButton.addEventListener("click", function () {
-        deleteTeam(coach);
+        deleteTeam(name);
       });
       actions.append(editButton, deleteButton);
     }
@@ -1244,6 +1945,7 @@ async function refreshAdminView() {
   adminMenuIsFilled = false;
   await renderAdminActivity();
   await renderAdminUsers();
+  await renderAdminTrainers();
   await renderAdminTeams();
   await renderAdminMembers();
 }
@@ -1253,7 +1955,7 @@ async function refreshAdminView() {
 // Tömmer adminvyn, så att inget ligger kvar i sidan när någon som inte
 // är administratör loggar in
 function clearAdminView() {
-  const ids = ["admin-activities", "admin-users", "admin-teams", "admin-members"];
+  const ids = ["admin-activities", "admin-users", "admin-trainers", "admin-teams", "admin-members"];
   for (let i = 0; i < ids.length; i++) {
     const box = document.getElementById(ids[i]);
     if (box !== null) {
@@ -1268,15 +1970,23 @@ function clearAdminView() {
   currentActivity = null;
   closeEventForm();
   closeUserForm();
+  closeTrainerForm();
   closeTeamForm();
 }
 
+// Anropas av scripts.js när någon loggar in (och när sidan laddas),
+// för alla roller. Administratören får adminvyn, tränaren får sina evenemang.
 async function renderAdminView() {
-  // Kontrollera att användaren är administratör
   if (isAdmin() === false) {
     clearAdminView();
+    if (isCoach()) {
+      await renderCoachEventManager();
+    } else {
+      clearCoachEventManager();
+    }
     return;
   }
+  clearCoachEventManager();
   if (document.getElementById("admin") === null) {
     return;
   }
@@ -1285,6 +1995,7 @@ async function renderAdminView() {
   ensureManageCards();
   await renderAdminActivity();
   await renderAdminUsers();
+  await renderAdminTrainers();
   await renderAdminTeams();
   await renderAdminMembers();
 }
