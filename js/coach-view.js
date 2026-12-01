@@ -46,7 +46,13 @@ async function renderCoachView() {
     // Raden med tränarens namn, id och lag
     const info = document.getElementById("coach-info");
     if (coach !== null) {
-      info.textContent = "Tränare: " + coach.namn + " (" + coach.tranare_id + "), lag: " + coach.lag;
+      info.textContent =
+        "Tränare: " +
+        coach.namn +
+        " (" +
+        coach.tranare_id +
+        "), lag: " +
+        coach.lag;
     } else {
       info.textContent = "Tränare " + coachId;
     }
@@ -65,7 +71,9 @@ async function renderCoachView() {
 
     // Rubrikraden
     const headRow = table.createTHead().insertRow();
-    const headings = ["När", "Plats", "Anmälda"];
+
+    const headings = ["När", "Plats", "Anmälda", "Betalda"];
+
     for (let i = 0; i < headings.length; i++) {
       const th = document.createElement("th");
       th.textContent = headings[i];
@@ -74,12 +82,32 @@ async function renderCoachView() {
 
     // En rad per träning (som mest COACH_ROWS stycken)
     const tbody = table.createTBody();
+
     for (let i = 0; i < list.length && i < COACH_ROWS; i++) {
       const a = list[i];
+
+      const participants = await getActivityParticipants(a);
+
+      let paidCount = 0;
+
+      for (let j = 0; j < participants.length; j++) {
+        if (await isParticipantPaid(a, participants[j])) {
+          paidCount++;
+        }
+      }
+
       const row = tbody.insertRow();
-      addCell(row, a.veckodag.slice(0, 3) + " " + formatDate(a.datum) + " kl. " + a.tid);
+
+      addCell(
+        row,
+        a.veckodag.slice(0, 3) + " " + formatDate(a.datum) + " kl. " + a.tid,
+      );
+
       addCell(row, a.plats);
+
       addCell(row, a["antal_anmälda"] + " av " + a.max_deltagare);
+
+      addCell(row, paidCount + " av " + participants.length);
     }
 
     wrap.append(table);
@@ -89,10 +117,14 @@ async function renderCoachView() {
     if (list.length > COACH_ROWS) {
       const note = document.createElement("p");
       note.className = "muted";
-      note.textContent = "Visar de " + COACH_ROWS + " första av " + list.length + " kommande träningar.";
+      note.textContent =
+        "Visar de " +
+        COACH_ROWS +
+        " första av " +
+        list.length +
+        " kommande träningar.";
       body.append(note);
     }
-
   } catch (error) {
     message.textContent = "Kunde inte läsa träningsschemat: " + error.message;
     message.hidden = false;
